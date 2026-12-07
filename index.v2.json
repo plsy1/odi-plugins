@@ -1,0 +1,37 @@
+{
+  "registry_version": 2,
+  "plugins": [
+    {
+      "id": "junk-cleaner",
+      "name": "垃圾文件清理",
+      "description": "按插件独立关键词扫描，确认所选后清理；支持后台进度、取消和文件变化校验。",
+      "author": "plsy1",
+      "releases": [
+        {
+          "version": "2.0.0",
+          "api_version": 1,
+          "requires_host": ">=1.2.1,<2",
+          "download_url": "https://github.com/plsy1/odi-plugins/releases/download/junk-cleaner-v2.0.0/junk-cleaner-2.0.0.zip",
+          "sha256": "30ed462dc2dc3b3d34facec34b092def4f3c7292a10920ceaa1890e998838d40",
+          "release_notes": "SDK1 后台扫描、分页确认与清理，支持取消和删除前文件校验。"
+        }
+      ]
+    },
+    {
+      "id": "cloud-strm",
+      "name": "云盘 STRM",
+      "description": "扫描 CD2 等挂载目录，按 Nginx 路径规则生成 STRM，支持配套文件、增量扫描和 Emby 刷新。",
+      "author": "plsy1",
+      "releases": [
+        {
+          "version": "1.0.1",
+          "api_version": 1,
+          "requires_host": ">=1.2.2,<2",
+          "download_url": "https://github.com/plsy1/odi-plugins/releases/download/cloud-strm-v1.0.1/cloud-strm-1.0.1.zip",
+          "sha256": "463d77ecd5e7ea2f2483b7106463dcd0f0c7f48b7cc7fc84ea0db9205d055d0b",
+          "release_notes": "CD2 挂载目录生成 STRM，支持页签界面、批量增量扫描、配套文件和 Emby 刷新。"
+        }
+      ]
+    }
+  ]
+}
