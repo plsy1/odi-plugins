@@ -1,6 +1,8 @@
 # 云盘 STRM
 
-SDK1 插件，需宿主 **1.2.2 或更新版本**。将 CD2 的 115 目录挂载到主程序容器，插件扫描目录并在独立位置生成 STRM，保留原有文件夹结构。STRM 内容按你现有 Nginx 规则生成；播放时继续由 Emby → Nginx → OpenList 获取 115 直链并返回 302。
+SDK1 插件，需宿主 **1.2.2 或更新版本**。支持扫描 **本地挂载目录（CD2 等）** 或 **WebDAV 目录（OpenList / AList / CD2 WebDAV）**，并在独立位置生成 STRM，保留原有文件夹结构。STRM 内容按你现有 Nginx 规则生成；播放时继续由 Emby → Nginx → OpenList 获取 115 直链并返回 302。
+
+使用 **WebDAV** 模式时，无需把 CD2/macFUSE 挂载进容器：在「生成设置」填写 WebDAV 地址（例如 `http://openlist:5244/dav`）与账号密码，目录映射选择源类型 `WebDAV` 并填写远端路径（如 `/115/入库/电影`）即可。
 
 ## 三种路径分别填什么
 

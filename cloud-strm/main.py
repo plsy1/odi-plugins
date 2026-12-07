@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from kanojo_sdk import BasePlugin, Conflict, LibraryUpdate, NotFound, OperationFailed, PluginBusy, ValidationError
 from .config import Mapping, clean_relative, validate_boundaries
 from . import files
+from .webdav import WebDAVSource
 
 
 def timestamp(): return datetime.now(timezone.utc).isoformat()
@@ -110,7 +111,40 @@ class Plugin(BasePlugin):
         if not self._run_lock.locked() and any(rule.enabled for rule in await self.all_rules()):
             await self.submit(ScanInput())
 
-    async def inventory(self, rule, task, kinds, record=None):
+    def _webdav(self, settings) -> WebDAVSource:
+        url = str(settings.get('webdav_url') or '').strip()
+        if not url:
+            raise ValidationError('使用 WebDAV 源目录前，请先在「生成设置」中填写 WebDAV 地址')
+        return WebDAVSource(
+            url,
+            str(settings.get('webdav_username') or ''),
+            str(settings.get('webdav_password') or ''),
+        )
+
+    async def inventory(self, rule, task, kinds, settings=None, record=None, *, dav: WebDAVSource | None = None):
+        if rule.source_type == 'WebDAV':
+            client = dav or self._webdav(settings or {})
+            if dav is None:
+                async with client:
+                    async for batch in self.inventory(rule, task, kinds, settings, record, dav=client):
+                        yield batch
+                return
+            if record:
+                relative = clean_relative(record['relative'])
+                yield [await client.stat_file(rule.source_dir, relative)]
+                return
+            pending, examined = deque(['']), 0
+            while pending:
+                task.check_cancelled()
+                folders, entries, count = await client.list_folder(rule.source_dir, pending.popleft(), kinds)
+                examined += count
+                if examined > files.MAX_SCAN_ITEMS:
+                    raise ValueError('目录项目超过 200000，请拆分映射范围')
+                pending.extend(folders)
+                for offset in range(0, len(entries), files.SCAN_BATCH_SIZE):
+                    task.check_cancelled()
+                    yield entries[offset:offset + files.SCAN_BATCH_SIZE]
+            return
         if record:
             relative = clean_relative(record['relative'])
             yield await self.ctx.run_io(files.stat_batch, rule.source_dir, [relative])
@@ -141,7 +175,7 @@ class Plugin(BasePlugin):
     def file_kind(relative, settings):
         return Plugin.file_types(settings).get(PurePosixPath(relative).suffix.casefold())
 
-    async def process(self, rule, entry, settings, force=False, *, stored=None, kinds=None, rule_digest=None):
+    async def process(self, rule, entry, settings, force=False, *, stored=None, kinds=None, rule_digest=None, dav: WebDAVSource | None = None):
         relative = entry.relative
         kind = (kinds if kinds is not None else self.file_types(settings)).get(PurePosixPath(relative).suffix.casefold())
         if not kind: return 'ignored'
@@ -164,7 +198,14 @@ class Plugin(BasePlugin):
                 data = rule.content(relative).encode('utf-8')
                 if len(data) > maximum: raise ValueError('STRM 内容超出大小限制')
             else:
-                data = await self.ctx.run_io(files.read_metadata, rule.source_dir, relative, maximum)
+                if rule.source_type == 'WebDAV':
+                    if dav is not None:
+                        data = await dav.read_metadata(rule.source_dir, relative, maximum)
+                    else:
+                        async with self._webdav(settings) as client:
+                            data = await client.read_metadata(rule.source_dir, relative, maximum)
+                else:
+                    data = await self.ctx.run_io(files.read_metadata, rule.source_dir, relative, maximum)
             new_hash = hashlib.sha256(data).hexdigest()
             if not force and not intent and previous.get('state') == 'completed' and previous.get('destination') == record['destination'] and previous.get('content_hash') == new_hash == old_hash and previous.get('fingerprint') == entry.fingerprint and previous.get('rule_digest') == rule_digest and previous.get('refresh_requested') == settings['refresh_emby']:
                 return 'skipped'
@@ -241,23 +282,31 @@ class Plugin(BasePlugin):
                         kinds, rule_digest = self.file_types(settings), rule.digest
                         last_progress = time.monotonic()
                         try:
-                            async for entries in self.inventory(rule, task, kinds, record):
-                                keys = [key_for(rule.id, entry.relative) for entry in entries]
-                                previous = await self.ctx.store.get_many('records', keys)
-                                intents = await self.ctx.store.get_many('intents', keys)
-                                for key, entry in zip(keys, entries):
-                                    task.check_cancelled()
-                                    outcome = await self.process(rule, entry, settings, request.force,
-                                        stored=(previous.get(key) or {}, intents.get(key) or {}),
-                                        kinds=kinds, rule_digest=rule_digest)
-                                    if outcome != 'ignored':
-                                        run['checked'] += 1; run[outcome] += 1
-                                    now = time.monotonic()
-                                    if now - last_progress >= .5:
-                                        # The source total is unknown until traversal ends.
-                                        # Keep progress truthful and bound durable writes.
-                                        await task.progress(.9*index/len(rules), f"已检查 {run['checked']}，新增 {run['created']}，更新 {run['updated']}，跳过 {run['skipped']}，失败 {run['failed']}")
-                                        last_progress = now
+                            async def _scan_with(dav_client=None):
+                                nonlocal last_progress
+                                async for entries in self.inventory(rule, task, kinds, settings, record, dav=dav_client):
+                                    keys = [key_for(rule.id, entry.relative) for entry in entries]
+                                    previous = await self.ctx.store.get_many('records', keys)
+                                    intents = await self.ctx.store.get_many('intents', keys)
+                                    for key, entry in zip(keys, entries):
+                                        task.check_cancelled()
+                                        outcome = await self.process(rule, entry, settings, request.force,
+                                            stored=(previous.get(key) or {}, intents.get(key) or {}),
+                                            kinds=kinds, rule_digest=rule_digest, dav=dav_client)
+                                        if outcome != 'ignored':
+                                            run['checked'] += 1; run[outcome] += 1
+                                        now = time.monotonic()
+                                        if now - last_progress >= .5:
+                                            # The source total is unknown until traversal ends.
+                                            # Keep progress truthful and bound durable writes.
+                                            await task.progress(.9*index/len(rules), f"已检查 {run['checked']}，新增 {run['created']}，更新 {run['updated']}，跳过 {run['skipped']}，失败 {run['failed']}")
+                                            last_progress = now
+
+                            if rule.source_type == 'WebDAV':
+                                async with self._webdav(settings) as dav_client:
+                                    await _scan_with(dav_client)
+                            else:
+                                await _scan_with(None)
                             await task.progress(.9*(index+1)/len(rules), f"已检查 {run['checked']}，新增 {run['created']}，更新 {run['updated']}，跳过 {run['skipped']}，失败 {run['failed']}")
                         except Exception as exc:
                             run['failed'] += 1; run['error'] = f'{rule.name}：{exc}'

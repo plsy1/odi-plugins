@@ -1,12 +1,12 @@
 {
   "id": "cloud-strm",
   "name": "云盘 STRM",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "api_version": 1,
   "requires_host": ">=1.2.2,<2",
   "data_version": 1,
   "author": "plsy1",
-  "description": "扫描 CD2 等挂载目录，按 Nginx 路径规则生成 STRM，支持配套文件、增量扫描和 Emby 刷新。",
+  "description": "扫描本地挂载或 WebDAV（OpenList / CD2）目录，按规则生成 STRM，支持配套文件、增量扫描和 Emby 刷新。",
   "capabilities": [
     "library.refresh"
   ],
@@ -76,6 +76,28 @@
         "maximum": 64
       },
       {
+        "id": "webdav_url",
+        "type": "string",
+        "label": "WebDAV 地址（可选）",
+        "default": "",
+        "max_length": 500,
+        "description": "使用 WebDAV 源目录时填写，例如 http://openlist:5244/dav 或 http://host.docker.internal:19798/dav。"
+      },
+      {
+        "id": "webdav_username",
+        "type": "string",
+        "label": "WebDAV 用户名",
+        "default": "",
+        "max_length": 200
+      },
+      {
+        "id": "webdav_password",
+        "type": "string",
+        "label": "WebDAV 密码",
+        "default": "",
+        "max_length": 200
+      },
+      {
         "id": "refresh_emby",
         "type": "boolean",
         "label": "生成后通知 Emby 刷新",
@@ -105,11 +127,22 @@
             "description": "例如 115 电影。"
           },
           {
+            "id": "source_type",
+            "type": "enum",
+            "label": "源目录类型",
+            "options": [
+              "本地目录",
+              "WebDAV"
+            ],
+            "default": "本地目录",
+            "description": "本地目录读取容器内挂载路径；WebDAV 通过「生成设置」中的 WebDAV 地址（如 OpenList）远程枚举目录。"
+          },
+          {
             "id": "source_dir",
             "type": "string",
             "label": "CD2 源目录（容器内）",
             "required": true,
-            "description": "挂载到主程序容器中的目录，例如 /cloud/115/电影。"
+            "description": "本地目录填容器内挂载路径（如 /cd2/入库/电影）；WebDAV 填远端路径（如 /115/入库/电影）。"
           },
           {
             "id": "target_dir",
@@ -157,6 +190,7 @@
             "description": "填写主程序实际可以访问的源目录和输出位置。",
             "fields": [
               "name",
+              "source_type",
               "source_dir",
               "target_dir"
             ],
@@ -219,6 +253,9 @@
         "id": "generation",
         "title": "扫描与配套文件",
         "fields": [
+          "webdav_url",
+          "webdav_username",
+          "webdav_password",
           "auto_scan",
           "poll_seconds",
           "scan_on_start",
@@ -229,6 +266,16 @@
           "metadata_max_mb"
         ],
         "groups": [
+          {
+            "title": "WebDAV 连接（可选）",
+            "description": "当目录映射选择 WebDAV 源类型时使用，兼容 OpenList、AList 与 CD2 WebDAV。",
+            "fields": [
+              "webdav_url",
+              "webdav_username",
+              "webdav_password"
+            ],
+            "columns": 1
+          },
           {
             "title": "扫描策略",
             "fields": [

@@ -13,6 +13,7 @@ class Mapping(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
     id: str = Field(default='', pattern=r'^(?:[a-zA-Z0-9_-]{1,64})?$')
     name: str = Field(min_length=1, max_length=80)
+    source_type: Literal['本地目录', 'WebDAV'] = '本地目录'
     source_dir: str = Field(min_length=1, max_length=4096)
     target_dir: str = Field(min_length=1, max_length=4096)
     mode: Literal['路径', 'URL', '模板'] = '路径'
@@ -25,13 +26,22 @@ class Mapping(BaseModel):
         for value in (self.source_dir, self.target_dir, self.playback_root, self.emby_root):
             if any(c in value for c in ('\x00', '\r', '\n')):
                 raise ValueError('路径不能包含换行或空字符')
-        source, target = Path(self.source_dir), Path(self.target_dir)
-        for path in (source, target):
-            if not path.is_absolute() or path == Path('/') or '..' in path.parts:
+        target = Path(self.target_dir)
+        if not target.is_absolute() or target == Path('/') or '..' in target.parts:
+            raise ValueError('源目录和输出目录必须是明确的绝对目录，不能使用根目录或 ..')
+        self.target_dir = str(target)
+        if self.source_type == 'WebDAV':
+            remote = PurePosixPath(self.source_dir)
+            if not remote.is_absolute() or '..' in remote.parts:
+                raise ValueError('WebDAV 源目录必须是绝对路径，例如 /115/电影')
+            self.source_dir = str(remote)
+        else:
+            source = Path(self.source_dir)
+            if not source.is_absolute() or source == Path('/') or '..' in source.parts:
                 raise ValueError('源目录和输出目录必须是明确的绝对目录，不能使用根目录或 ..')
-        self.source_dir, self.target_dir = str(source), str(target)
-        if source == target or source.is_relative_to(target) or target.is_relative_to(source):
-            raise ValueError('源目录和输出目录不能相同或互相包含')
+            self.source_dir = str(source)
+            if source == target or source.is_relative_to(target) or target.is_relative_to(source):
+                raise ValueError('源目录和输出目录不能相同或互相包含')
         if self.emby_root and not absolute(self.emby_root):
             raise ValueError('Emby 输出目录必须是绝对路径')
         if self.mode == '路径' and not absolute(self.playback_root):
@@ -82,14 +92,16 @@ def clean_relative(value):
 
 def validate_boundaries(rule, others):
     """Resolve mount points off the event loop, including cross-rule overlap."""
-    source, target = Path(rule.source_dir).resolve(), Path(rule.target_dir).resolve()
+    target = Path(rule.target_dir).resolve()
+    source = Path(rule.source_dir).resolve() if rule.source_type == '本地目录' else None
     def overlaps(a, b): return a == b or a.is_relative_to(b) or b.is_relative_to(a)
-    if overlaps(source, target):
+    if source is not None and overlaps(source, target):
         raise ValueError('源目录和输出目录不能指向同一个位置或互相包含')
     for other in others:
         if other.id == rule.id: continue
-        other_source, other_target = Path(other.source_dir).resolve(), Path(other.target_dir).resolve()
-        if overlaps(target, other_source) or overlaps(other_target, source):
+        other_target = Path(other.target_dir).resolve()
+        other_source = Path(other.source_dir).resolve() if other.source_type == '本地目录' else None
+        if (other_source is not None and overlaps(target, other_source)) or (source is not None and overlaps(other_target, source)):
             raise ValueError('输出目录不能与其他映射的源目录重叠')
         if overlaps(target, other_target):
             raise ValueError('不同映射的输出目录不能重叠')

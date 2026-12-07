@@ -20,9 +20,17 @@
     {
       "id": "cloud-strm",
       "name": "云盘 STRM",
-      "description": "扫描 CD2 等挂载目录，按 Nginx 路径规则生成 STRM，支持配套文件、增量扫描和 Emby 刷新。",
+      "description": "扫描本地挂载或 WebDAV（OpenList / CD2）目录，按规则生成 STRM，支持配套文件、增量扫描和 Emby 刷新。",
       "author": "plsy1",
       "releases": [
+        {
+          "version": "1.1.0",
+          "api_version": 1,
+          "requires_host": ">=1.2.2,<2",
+          "download_url": "https://github.com/plsy1/odi-plugins/releases/download/cloud-strm-v1.1.0/cloud-strm-1.1.0.zip",
+          "sha256": "6988dce276b39fef8f60284b00a33fa58c4945777d4bb8a824e3528b818e5f4a",
+          "release_notes": "新增 WebDAV 目录源支持（兼容 OpenList、AList、CD2 WebDAV），无需本地 FUSE 挂载即可直接扫描生成 STRM。"
+        },
         {
           "version": "1.0.1",
           "api_version": 1,

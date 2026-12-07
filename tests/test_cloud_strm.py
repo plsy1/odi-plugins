@@ -252,4 +252,93 @@ class PackagingTests(unittest.TestCase):
             self.assertEqual(hashlib.sha256(first).hexdigest(),entry['releases'][0]['sha256'])
             with zipfile.ZipFile(archive) as contents:
                 self.assertIn('cloud-strm/main.py',contents.namelist())
+                self.assertIn('cloud-strm/webdav.py',contents.namelist())
                 self.assertFalse(any('__pycache__' in name or name.endswith('config.json') for name in contents.namelist()))
+
+
+class WebDAVTests(unittest.IsolatedAsyncioTestCase):
+    async def test_webdav_scan_generates_strm_copies_sidecars_and_skips_unchanged(self):
+        import threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        from urllib.parse import quote, unquote
+
+        video_gets = []
+        tree = {
+            '/dav/115/入库/': [
+                ('2026', True, 0, 'Mon, 07 Dec 2026 09:00:00 GMT'),
+                ('.hidden', True, 0, 'Mon, 07 Dec 2026 09:00:00 GMT'),
+            ],
+            '/dav/115/入库/2026/': [
+                ('示例 01.mkv', False, 1024000, 'Mon, 07 Dec 2026 09:01:00 GMT'),
+                ('示例 01.nfo', False, 12, 'Mon, 07 Dec 2026 09:01:00 GMT'),
+            ],
+        }
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *_): pass
+            def do_PROPFIND(self):
+                if self.headers.get('Authorization') != 'Basic dXNlcjpwYXNz':
+                    self.send_response(401); self.end_headers(); return
+                path = unquote(self.path)
+                if not path.endswith('/'): path += '/'
+                items = tree.get(path)
+                if items is None:
+                    self.send_response(404); self.end_headers(); return
+                parts = [f'<d:response><d:href>{quote(path, safe="/")}</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>']
+                for name, is_dir, size, mtime in items:
+                    href = quote(path + name + ('/' if is_dir else ''), safe='/')
+                    rt = '<d:collection/>' if is_dir else ''
+                    parts.append(f'<d:response><d:href>{href}</d:href><d:propstat><d:prop><d:resourcetype>{rt}</d:resourcetype><d:getcontentlength>{size}</d:getcontentlength><d:getlastmodified>{mtime}</d:getlastmodified></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>')
+                body = ('<?xml version="1.0" encoding="utf-8"?><d:multistatus xmlns:d="DAV:">' + ''.join(parts) + '</d:multistatus>').encode('utf-8')
+                self.send_response(207)
+                self.send_header('Content-Type', 'application/xml; charset=utf-8')
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            def do_GET(self):
+                path = unquote(self.path)
+                if path.endswith('.mkv'):
+                    video_gets.append(path)
+                body = b'<movie>ok</movie>' if path.endswith('.nfo') else b'unexpected'
+                self.send_response(200)
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                output = Path(tmp) / 'strm'; output.mkdir()
+                async with FakeContext(fields=MANIFEST['settings']['fields']) as ctx:
+                    await ctx.start(module.Plugin())
+                    await ctx.settings.patch({
+                        'webdav_url': f'http://127.0.0.1:{server.server_port}/dav',
+                        'webdav_username': 'user',
+                        'webdav_password': 'pass',
+                    }, expected_revision=0)
+                    rule = Mapping(
+                        id='dav1', name='OpenList 入库', source_type='WebDAV',
+                        source_dir='/115/入库', target_dir=str(output),
+                        mode='路径', playback_root='/cd2/小电影',
+                    )
+                    await ctx.store.put('rules', rule.id, rule.model_dump())
+
+                    ref = await ctx.tasks.submit('scan', {'rule_id': rule.id})
+                    first = await ctx.tasks.wait(ref.task_id)
+                    self.assertEqual(first['status'], 'succeeded', first)
+                    self.assertEqual(first['result']['created'], 2)
+                    self.assertEqual((output / '2026/示例 01.strm').read_text(), '/cd2/小电影/2026/示例 01.mkv')
+                    self.assertEqual((output / '2026/示例 01.nfo').read_text(), '<movie>ok</movie>')
+                    self.assertEqual(video_gets, [])
+
+                    # Second scan skips unchanged items
+                    ref2 = await ctx.tasks.submit('scan', {'rule_id': rule.id})
+                    second = await ctx.tasks.wait(ref2.task_id)
+                    self.assertEqual(second['status'], 'succeeded', second)
+                    self.assertEqual(second['result']['created'], 0)
+                    self.assertEqual(second['result']['skipped'], 2)
+        finally:
+            server.shutdown()
+            server.server_close()
