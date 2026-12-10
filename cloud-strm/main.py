@@ -85,11 +85,36 @@ class Plugin(BasePlugin):
         @ctx.router.get('/records')
         async def records(cursor: str | None = None): return await self.page('records', cursor)
 
+        @ctx.router.post('/records/clear')
+        async def clear_records():
+            if self._run_lock.locked(): raise PluginBusy('扫描期间不能清空生成记录')
+            async with self._run_lock:
+                count = await self._clear_namespace('records')
+            return {'message': f'已清空 {count} 条生成记录（已生成的 STRM 文件保留）'}
+
         @ctx.router.get('/runs')
         async def runs(cursor: str | None = None): return await self.page('runs', cursor)
 
+        @ctx.router.post('/runs/clear')
+        async def clear_runs():
+            if self._run_lock.locked(): raise PluginBusy('扫描期间不能清空最近扫描')
+            async with self._run_lock:
+                count = await self._clear_namespace('runs')
+            return {'message': f'已清空 {count} 条最近扫描记录'}
+
         @ctx.router.get('/refresh')
         async def pending(cursor: str | None = None): return await self.page('refresh', cursor)
+
+    async def _clear_namespace(self, namespace):
+        count, cursor = 0, None
+        while True:
+            page = await self.ctx.store.scan(namespace, cursor=cursor, limit=200)
+            for entry in page.items:
+                await self.ctx.store.delete(namespace, entry.key)
+                count += 1
+            if not page.has_more:
+                return count
+            cursor = page.next_cursor
 
     async def page(self, namespace, cursor):
         page = await self.ctx.store.scan(namespace, cursor=cursor, limit=30)

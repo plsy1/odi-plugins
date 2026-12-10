@@ -1,7 +1,7 @@
 {
   "id": "cloud-strm",
   "name": "云盘 STRM",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "api_version": 1,
   "requires_host": ">=1.2.2,<2",
   "data_version": 1,
@@ -311,6 +311,16 @@
           {
             "label": "重新检查全部文件",
             "endpoint": "/rebuild"
+          },
+          {
+            "label": "清空生成记录",
+            "endpoint": "/records/clear",
+            "confirm": "确定清空全部生成记录？磁盘上已生成的 STRM 文件不会被删除，下次扫描将重新核对。"
+          },
+          {
+            "label": "清空最近扫描",
+            "endpoint": "/runs/clear",
+            "confirm": "确定清空全部最近扫描历史？"
           }
         ]
       },
