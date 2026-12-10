@@ -16,8 +16,9 @@ plsy1/odi-plugins
 
 | 插件 | 说明 |
 |---|---|
-| [cloud-strm](cloud-strm/) | CD2 挂载目录生成 STRM，支持 Nginx 路径映射、配套文件与 Emby 刷新（需宿主 >=1.2.1） |
+| [cloud-strm](cloud-strm/) | 本地挂载 / WebDAV 目录生成 STRM，支持路径映射、配套文件与 Emby 刷新（需宿主 >=1.2.2） |
 | [junk-cleaner](junk-cleaner/) | SDK1 后台扫描、分页确认与清理，独立关键词（需宿主 >=1.2.1） |
+| [batch-magnet](batch-magnet/) | 按目标分页筛选独立条目最佳资源并解析磁力，支持批量推送与一键复制（需宿主 >=1.2.5） |
 
 垃圾文件清理 2.0.0 使用 SDK1，需要宿主 1.2.1 或更新版本。路径和关键词在插件的「清理设置」中独立保存，与 qBittorrent 的下载过滤互不影响。扫描与删除都有后台进度和取消功能，候选文件按页展示，勾选确认后才会删除。详情见 [垃圾文件清理](junk-cleaner/README.md)。
 

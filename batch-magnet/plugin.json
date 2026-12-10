@@ -1,0 +1,301 @@
+{
+  "id": "batch-magnet",
+  "name": "批量磁力筛选",
+  "version": "1.0.0",
+  "api_version": 1,
+  "requires_host": ">=1.2.5,<2",
+  "data_version": 1,
+  "author": "plsy1",
+  "description": "按目标分页获取条目列表，过滤独立条目与已入库项，按画质、关键词、体积和做种数筛选最佳资源并解析磁力链接，支持单条或批量离线推送与复制。",
+  "capabilities": [
+    "metadata.read",
+    "search.read",
+    "library.read"
+  ],
+  "settings": {
+    "fields": [
+      {
+        "id": "resolutions",
+        "type": "string_list",
+        "label": "优先画质顺序",
+        "description": "每行一个画质标签（如 4K、1080P、720P），排在前面的优先级更高；留空则不限画质。",
+        "default": [
+          "4K",
+          "1080P"
+        ],
+        "max_length": 20
+      },
+      {
+        "id": "required_keywords",
+        "type": "string_list",
+        "label": "必须包含关键词",
+        "description": "资源标题必须同时包含这里列出的全部关键词（不区分大小写，留空则不限）。",
+        "default": [],
+        "max_length": 50
+      },
+      {
+        "id": "any_keywords",
+        "type": "string_list",
+        "label": "至少包含其一关键词",
+        "description": "资源标题至少包含其中一个关键词（例如字幕或清晰度标记，不区分大小写，留空则不限）。",
+        "default": [],
+        "max_length": 50
+      },
+      {
+        "id": "excluded_keywords",
+        "type": "string_list",
+        "label": "排除关键词",
+        "description": "条目或资源标题包含任意一个关键词时跳过（不区分大小写）。",
+        "default": [
+          "VR",
+          "合集",
+          "精选",
+          "総集編",
+          "BEST"
+        ],
+        "max_length": 100
+      },
+      {
+        "id": "min_size_mb",
+        "type": "integer",
+        "label": "最小体积 (MB)",
+        "description": "小于该体积的资源将被过滤，0 表示不限制。",
+        "default": 500,
+        "minimum": 0,
+        "maximum": 1048576
+      },
+      {
+        "id": "max_size_mb",
+        "type": "integer",
+        "label": "最大体积 (MB)",
+        "description": "大于该体积的资源将被过滤，0 表示不限制。",
+        "default": 0,
+        "minimum": 0,
+        "maximum": 1048576
+      },
+      {
+        "id": "min_seeders",
+        "type": "integer",
+        "label": "最少做种数",
+        "description": "做种数低于该值的资源将被过滤，0 表示不限制。",
+        "default": 1,
+        "minimum": 0,
+        "maximum": 100000
+      },
+      {
+        "id": "request_delay_ms",
+        "type": "integer",
+        "label": "检索间隔 (毫秒)",
+        "description": "每次检索之间的等待时间，避免触发索引器限流。",
+        "default": 500,
+        "minimum": 0,
+        "maximum": 10000
+      }
+    ]
+  },
+  "ui": {
+    "schema_version": 1,
+    "title": "批量磁力筛选",
+    "description": "按设定规则批量筛选最佳资源并解析磁力链接，通过浏览器插件推送离线或一键复制。",
+    "actor_entry": {
+      "label": "批量筛选磁力",
+      "section": "collect",
+      "field": "target"
+    },
+    "tabs": [
+      {
+        "id": "collect_tab",
+        "label": "批量收集",
+        "sections": [
+          "collect",
+          "tasks"
+        ]
+      },
+      {
+        "id": "results_tab",
+        "label": "筛选结果",
+        "sections": [
+          "result_actions",
+          "results"
+        ]
+      },
+      {
+        "id": "rules_tab",
+        "label": "筛选规则",
+        "sections": [
+          "rules"
+        ]
+      }
+    ],
+    "sections": [
+      {
+        "type": "action",
+        "id": "collect",
+        "title": "新建收集任务",
+        "description": "输入目标名称后开始后台分页获取条目并匹配最佳磁力。",
+        "label": "开始筛选",
+        "endpoint": "/collect",
+        "inputs": [
+          {
+            "id": "target",
+            "type": "string",
+            "label": "目标名称",
+            "description": "留空无法提交；从详情页打开时会自动填入。",
+            "default": "",
+            "max_length": 200
+          },
+          {
+            "id": "solo_only",
+            "type": "boolean",
+            "label": "仅保留独立条目",
+            "description": "开启后仅处理关联主体数量为 1 的条目。",
+            "default": true
+          },
+          {
+            "id": "skip_in_library",
+            "type": "boolean",
+            "label": "跳过媒体库已有条目",
+            "description": "开启后自动跳过媒体库中已存在的编号。",
+            "default": true
+          },
+          {
+            "id": "max_pages",
+            "type": "integer",
+            "label": "最大翻页数",
+            "description": "最多拉取的列表页数（每页约 20~30 条）。",
+            "default": 10,
+            "minimum": 1,
+            "maximum": 100
+          }
+        ],
+        "groups": [
+          {
+            "title": "收集范围",
+            "fields": [
+              "target",
+              "max_pages",
+              "solo_only",
+              "skip_in_library"
+            ],
+            "columns": 2
+          }
+        ]
+      },
+      {
+        "type": "task_status",
+        "id": "tasks",
+        "title": "任务进度"
+      },
+      {
+        "type": "actions",
+        "id": "result_actions",
+        "title": "批量操作",
+        "description": "可一键复制全部已匹配磁力，直接粘贴到网盘离线链接任务中批量提交。",
+        "actions": [
+          {
+            "label": "复制全部匹配磁力",
+            "endpoint": "/export",
+            "method": "POST"
+          },
+          {
+            "label": "清空结果",
+            "endpoint": "/clear",
+            "method": "POST",
+            "confirm": "确定清空当前保存的全部筛选结果？"
+          }
+        ]
+      },
+      {
+        "type": "table",
+        "id": "results",
+        "title": "匹配结果",
+        "description": "仅显示最近一次收集任务的结果，按发布日期倒序排列。",
+        "endpoint": "/results",
+        "columns": [
+          {
+            "key": "work_id",
+            "label": "编号"
+          },
+          {
+            "key": "release_date",
+            "label": "日期"
+          },
+          {
+            "key": "resolution",
+            "label": "画质"
+          },
+          {
+            "key": "size",
+            "label": "大小",
+            "format": "size"
+          },
+          {
+            "key": "seeders",
+            "label": "做种",
+            "format": "number"
+          },
+          {
+            "key": "torrent_title",
+            "label": "匹配资源"
+          },
+          {
+            "key": "status",
+            "label": "状态"
+          }
+        ],
+        "actions": [
+          {
+            "label": "发送到 115",
+            "send_115_field": "magnet"
+          },
+          {
+            "label": "复制磁力",
+            "copy_field": "magnet"
+          }
+        ],
+        "bulk": {
+          "label": "批量发送到 115",
+          "send_115_field": "magnet"
+        }
+      },
+      {
+        "type": "settings",
+        "id": "rules",
+        "title": "筛选规则",
+        "description": "修改后点击保存设置，下次执行收集任务时生效。",
+        "fields": [
+          "resolutions",
+          "required_keywords",
+          "any_keywords",
+          "excluded_keywords",
+          "min_size_mb",
+          "max_size_mb",
+          "min_seeders",
+          "request_delay_ms"
+        ],
+        "groups": [
+          {
+            "title": "画质与关键词",
+            "fields": [
+              "resolutions",
+              "required_keywords",
+              "any_keywords",
+              "excluded_keywords"
+            ],
+            "columns": 2
+          },
+          {
+            "title": "体积、做种与限流",
+            "fields": [
+              "min_size_mb",
+              "max_size_mb",
+              "min_seeders",
+              "request_delay_ms"
+            ],
+            "columns": 2
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -40,6 +40,22 @@
           "release_notes": "CD2 挂载目录生成 STRM，支持页签界面、批量增量扫描、配套文件和 Emby 刷新。"
         }
       ]
+    },
+    {
+      "id": "batch-magnet",
+      "name": "批量磁力筛选",
+      "description": "按目标分页获取条目列表，过滤独立条目与已入库项，按画质、关键词、体积和做种数筛选最佳资源并解析磁力链接，支持单条或批量离线推送与复制。",
+      "author": "plsy1",
+      "releases": [
+        {
+          "version": "1.0.0",
+          "api_version": 1,
+          "requires_host": ">=1.2.5,<2",
+          "download_url": "https://github.com/plsy1/odi-plugins/releases/download/batch-magnet-v1.0.0/batch-magnet-1.0.0.zip",
+          "sha256": "824a4058a60236868f8cce3439e945c78e93848e0f9ccd9b73b71dd699a35dd3",
+          "release_notes": "首个版本：按目标分页收集独立条目，跳过媒体库已有项，按画质、关键词、体积和做种数筛选最佳资源并解析磁力，支持单条/批量推送与一键复制。"
+        }
+      ]
     }
   ]
 }
