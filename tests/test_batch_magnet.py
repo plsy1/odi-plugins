@@ -41,6 +41,7 @@ class BatchMagnetMatcherTests(unittest.TestCase):
         parsed = Manifest.model_validate(MANIFEST)
         self.assertEqual(parsed.id, 'batch-magnet')
         self.assertEqual(parsed.ui['actor_entry']['field'], 'target')
+        self.assertEqual(parsed.ui['works_entry']['field'], 'work_ids')
 
     def test_resolution_priority_and_keywords(self):
         rules = matcher.FilterRules.from_settings({
@@ -155,6 +156,24 @@ class BatchMagnetPluginTests(unittest.IsolatedAsyncioTestCase):
         after_clear = await routes['/results']()
         self.assertEqual(after_clear['items'], [])
 
+    async def test_collect_works_filters_library_and_matches(self):
+        self.ctx.library.lookup.side_effect = lambda refs: [
+            LibraryMatch(work_ref=ref, exists=(ref.work_id == 'DEMO-002'), observed_at='2026-01-01T00:00:00Z')
+            for ref in refs
+        ]
+        self.ctx.search.search.return_value = Page([
+            SearchResult(title='DEMO-001 4K', download_url='magnet:?xt=urn:btih:cccccccccccccccccccccccccccccccccccccccc', size=4000 * matcher.MB, seeders=8),
+        ], None, False)
+
+        summary = await self.plugin.collect_works(self.task, {
+            'work_ids': ['DEMO-001', 'DEMO-002'],
+            'skip_in_library': True,
+        })
+        self.assertEqual(summary['total'], 2)
+        self.assertEqual(summary['skipped_library'], 1)
+        self.assertEqual(summary['checked'], 1)
+        self.assertEqual(summary['matched'], 1)
+
     def test_package_sdk_builds_batch_magnet_archive(self):
         sys.path.insert(0, str(ROOT / 'tools'))
         try:
@@ -163,6 +182,6 @@ class BatchMagnetPluginTests(unittest.IsolatedAsyncioTestCase):
                 archive, entry = package_sdk.package('batch-magnet', output=tmp)
                 self.assertTrue(archive.exists())
                 self.assertEqual(entry['id'], 'batch-magnet')
-                self.assertEqual(entry['releases'][0]['requires_host'], '>=1.2.5,<2')
+                self.assertEqual(entry['releases'][0]['requires_host'], '>=1.2.6,<2')
         finally:
             sys.path.remove(str(ROOT / 'tools'))

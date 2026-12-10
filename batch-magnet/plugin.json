@@ -1,9 +1,9 @@
 {
   "id": "batch-magnet",
   "name": "批量磁力筛选",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "api_version": 1,
-  "requires_host": ">=1.2.5,<2",
+  "requires_host": ">=1.2.6,<2",
   "data_version": 1,
   "author": "plsy1",
   "description": "按目标分页获取条目列表，过滤独立条目与已入库项，按画质、关键词、体积和做种数筛选最佳资源并解析磁力链接，支持单条或批量离线推送与复制。",
@@ -102,13 +102,25 @@
       "section": "collect",
       "field": "target"
     },
+    "works_entry": {
+      "label": "批量筛选磁力",
+      "section": "collect_works",
+      "field": "work_ids"
+    },
     "tabs": [
       {
         "id": "collect_tab",
-        "label": "批量收集",
+        "label": "按目标收集",
         "sections": [
           "collect",
           "tasks"
+        ]
+      },
+      {
+        "id": "works_tab",
+        "label": "按编号收集",
+        "sections": [
+          "collect_works"
         ]
       },
       {
@@ -178,6 +190,41 @@
               "skip_in_library"
             ],
             "columns": 2
+          }
+        ]
+      },
+      {
+        "type": "action",
+        "id": "collect_works",
+        "title": "按编号批量筛选",
+        "description": "输入编号列表（每行一个，或从列表页多选带入），按当前筛选规则挑出最佳资源并解析磁力。",
+        "label": "开始筛选",
+        "endpoint": "/collect_works",
+        "inputs": [
+          {
+            "id": "work_ids",
+            "type": "string_list",
+            "label": "编号列表",
+            "description": "每行一个编号，自动去重。",
+            "default": [],
+            "max_length": 500
+          },
+          {
+            "id": "skip_in_library",
+            "type": "boolean",
+            "label": "跳过媒体库已有条目",
+            "description": "开启后自动跳过媒体库中已存在的编号。",
+            "default": true
+          }
+        ],
+        "groups": [
+          {
+            "title": "待筛选编号",
+            "fields": [
+              "work_ids",
+              "skip_in_library"
+            ],
+            "columns": 1
           }
         ]
       },

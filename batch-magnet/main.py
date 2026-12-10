@@ -7,7 +7,7 @@ from uuid import uuid4
 
 from fastapi import status
 from pydantic import BaseModel, ConfigDict, Field
-from kanojo_sdk import BasePlugin, ValidationError, WorkRef
+from kanojo_sdk import ActorWork, BasePlugin, ValidationError, WorkRef
 
 from .matcher import FilterRules, is_solo_work, select_best_torrent, title_excluded
 
@@ -23,10 +23,17 @@ class CollectInput(BaseModel):
     max_pages: int = Field(default=10, ge=1, le=100)
 
 
+class CollectWorksInput(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    work_ids: list[str] = Field(min_length=1, max_length=500)
+    skip_in_library: bool = True
+
+
 class Plugin(BasePlugin):
     async def setup(self, ctx):
         self._lock = asyncio.Lock()
         ctx.tasks.register('collect', self.collect, input_schema=CollectInput, timeout=7200)
+        ctx.tasks.register('collect_works', self.collect_works, input_schema=CollectWorksInput, timeout=7200)
 
         @ctx.router.post('/collect', status_code=status.HTTP_202_ACCEPTED)
         async def start_collect(value: CollectInput):
@@ -36,6 +43,22 @@ class Plugin(BasePlugin):
             cleaned = value.model_copy(update={'target': target})
             digest = hashlib.sha256(f'{target}:{cleaned.solo_only}:{cleaned.skip_in_library}:{cleaned.max_pages}'.encode()).hexdigest()
             return await ctx.tasks.submit('collect', cleaned.model_dump(), dedupe_key='collect:' + digest)
+
+        @ctx.router.post('/collect_works', status_code=status.HTTP_202_ACCEPTED)
+        async def start_collect_works(value: CollectWorksInput):
+            seen: set[str] = set()
+            ids: list[str] = []
+            for raw in value.work_ids:
+                for part in str(raw).replace('，', ',').split(','):
+                    wid = part.strip().upper()
+                    if wid and wid not in seen:
+                        seen.add(wid)
+                        ids.append(wid)
+            if not ids:
+                raise ValidationError('编号列表不能为空')
+            cleaned = value.model_copy(update={'work_ids': ids})
+            digest = hashlib.sha256(f"{','.join(ids)}:{cleaned.skip_in_library}".encode()).hexdigest()
+            return await ctx.tasks.submit('collect_works', cleaned.model_dump(), dedupe_key='collect_works:' + digest)
 
         @ctx.router.get('/results')
         async def list_results(cursor: str | None = None):
@@ -133,116 +156,160 @@ class Plugin(BasePlugin):
                     continue
                 filtered.append(work)
 
-            in_library_ids: set[str] = set()
-            if req.skip_in_library and filtered:
-                await task.progress(0.18, f'正在核对媒体库已有条目（共 {len(filtered)} 条）…')
-                for idx in range(0, len(filtered), LIBRARY_BATCH_SIZE):
-                    task.check_cancelled()
-                    chunk = filtered[idx:idx + LIBRARY_BATCH_SIZE]
-                    refs = [
-                        WorkRef(
-                            media_type='fc2' if w.work_id.upper().startswith('FC2') else 'jav',
-                            work_id=w.work_id.upper(),
-                        )
-                        for w in chunk
-                    ]
-                    try:
-                        matches = await self.ctx.library.lookup(refs)
-                        for m in matches:
-                            if m.exists:
-                                in_library_ids.add(m.work_ref.work_id.upper())
-                    except Exception as exc:
-                        self.ctx.log.warning('媒体库核对失败，将继续检索', error=str(exc))
-                        break
-
-            targets = [w for w in filtered if w.work_id.upper() not in in_library_ids]
-            skipped_library = len(filtered) - len(targets)
-
-            run_id = uuid4().hex
-            namespace = 'run:' + run_id
-            matched_count = 0
-            unmatched_count = 0
-            failed_resolve_count = 0
-
-            total = len(targets)
-            for index, work in enumerate(targets, start=1):
-                task.check_cancelled()
-                wid = work.work_id.upper()
-                pct = 0.20 + (0.78 * index / max(1, total))
-                await task.progress(
-                    pct,
-                    f'正在检索 {wid}（{index}/{total}，已匹配 {matched_count}）',
-                )
-                try:
-                    search_page = await self.ctx.search.search(wid)
-                    candidates = list(search_page.items) if hasattr(search_page, 'items') else list(search_page or [])
-                except Exception as exc:
-                    self.ctx.log.warning('检索失败', work_id=wid, error=str(exc))
-                    candidates = []
-
-                best, res_label = select_best_torrent(candidates, rules)
-                if best is None:
-                    unmatched_count += 1
-                else:
-                    raw_url = (best.download_url or '').strip()
-                    magnet = raw_url if raw_url.startswith('magnet:?') else ''
-                    if not magnet and raw_url:
-                        try:
-                            magnet = await self.ctx.search.resolve_magnet(raw_url)
-                        except Exception as exc:
-                            self.ctx.log.warning('磁力解析失败', work_id=wid, error=str(exc))
-                            magnet = ''
-
-                    if magnet:
-                        matched_count += 1
-                        key = f'{index:05d}:{wid}'
-                        await self.ctx.store.put(namespace, key, {
-                            'work_id': wid,
-                            'release_date': work.release_date or '',
-                            'resolution': res_label,
-                            'size': int(best.size or 0),
-                            'seeders': int(best.seeders or 0),
-                            'torrent_title': best.title,
-                            'indexer': best.indexer or '',
-                            'magnet': magnet,
-                            'status': '已匹配',
-                        })
-                    else:
-                        failed_resolve_count += 1
-
-                if delay_sec > 0 and index < total:
-                    await asyncio.sleep(delay_sec)
-
-            previous = await self.ctx.store.get('state', 'run')
-            await self.ctx.store.put('state', 'run', {
-                'id': run_id,
-                'target': req.target,
-                'matched': matched_count,
-                'total_checked': total,
-            })
-            if previous and previous.get('id') and previous['id'] != run_id:
-                await self._clear_namespace('run:' + previous['id'])
-
-            summary = (
-                f'完成 {req.target}：共 {len(works)} 条，'
-                f'过滤非独立 {skipped_non_solo}、排除词 {skipped_excluded}、已在库 {skipped_library}，'
-                f'检索 {total} 条，匹配 {matched_count} 条'
+            return await self._search_and_store(
+                task,
+                label=req.target,
+                total_works=len(works),
+                filtered=filtered,
+                rules=rules,
+                delay_sec=delay_sec,
+                skip_in_library=req.skip_in_library,
+                skipped_non_solo=skipped_non_solo,
+                skipped_excluded=skipped_excluded,
             )
-            if unmatched_count:
-                summary += f'，无符合规则 {unmatched_count} 条'
-            if failed_resolve_count:
-                summary += f'，解析失败 {failed_resolve_count} 条'
 
-            await task.progress(1.0, summary)
-            return {
-                'target': req.target,
-                'total': len(works),
-                'checked': total,
-                'matched': matched_count,
-                'skipped_non_solo': skipped_non_solo,
-                'skipped_excluded': skipped_excluded,
-                'skipped_library': skipped_library,
-                'unmatched': unmatched_count,
-                'failed_resolve': failed_resolve_count,
-                'message': summary,
-            }
+    async def collect_works(self, task, payload):
+        req = CollectWorksInput.model_validate(payload)
+        async with self._lock:
+            snapshot = await self.ctx.settings.get()
+            rules = FilterRules.from_settings(snapshot.values)
+            delay_sec = max(0, int(snapshot.values.get('request_delay_ms') or 0)) / 1000.0
+            works = [ActorWork(work_id=wid) for wid in req.work_ids]
+            return await self._search_and_store(
+                task,
+                label=f'手动/多选 ({len(works)} 条)',
+                total_works=len(works),
+                filtered=works,
+                rules=rules,
+                delay_sec=delay_sec,
+                skip_in_library=req.skip_in_library,
+                skipped_non_solo=0,
+                skipped_excluded=0,
+            )
+
+    async def _search_and_store(
+        self,
+        task,
+        *,
+        label: str,
+        total_works: int,
+        filtered: list[ActorWork],
+        rules: FilterRules,
+        delay_sec: float,
+        skip_in_library: bool,
+        skipped_non_solo: int,
+        skipped_excluded: int,
+    ):
+        in_library_ids: set[str] = set()
+        if skip_in_library and filtered:
+            await task.progress(0.18, f'正在核对媒体库已有条目（共 {len(filtered)} 条）…')
+            for idx in range(0, len(filtered), LIBRARY_BATCH_SIZE):
+                task.check_cancelled()
+                chunk = filtered[idx:idx + LIBRARY_BATCH_SIZE]
+                refs = [
+                    WorkRef(
+                        media_type='fc2' if w.work_id.upper().startswith('FC2') else 'jav',
+                        work_id=w.work_id.upper(),
+                    )
+                    for w in chunk
+                ]
+                try:
+                    matches = await self.ctx.library.lookup(refs)
+                    for m in matches:
+                        if m.exists:
+                            in_library_ids.add(m.work_ref.work_id.upper())
+                except Exception as exc:
+                    self.ctx.log.warning('媒体库核对失败，将继续检索', error=str(exc))
+                    break
+
+        targets = [w for w in filtered if w.work_id.upper() not in in_library_ids]
+        skipped_library = len(filtered) - len(targets)
+
+        run_id = uuid4().hex
+        namespace = 'run:' + run_id
+        matched_count = 0
+        unmatched_count = 0
+        failed_resolve_count = 0
+
+        total = len(targets)
+        for index, work in enumerate(targets, start=1):
+            task.check_cancelled()
+            wid = work.work_id.upper()
+            pct = 0.20 + (0.78 * index / max(1, total))
+            await task.progress(
+                pct,
+                f'正在检索 {wid}（{index}/{total}，已匹配 {matched_count}）',
+            )
+            try:
+                search_page = await self.ctx.search.search(wid)
+                candidates = list(search_page.items) if hasattr(search_page, 'items') else list(search_page or [])
+            except Exception as exc:
+                self.ctx.log.warning('检索失败', work_id=wid, error=str(exc))
+                candidates = []
+
+            best, res_label = select_best_torrent(candidates, rules)
+            if best is None:
+                unmatched_count += 1
+            else:
+                raw_url = (best.download_url or '').strip()
+                magnet = raw_url if raw_url.startswith('magnet:?') else ''
+                if not magnet and raw_url:
+                    try:
+                        magnet = await self.ctx.search.resolve_magnet(raw_url)
+                    except Exception as exc:
+                        self.ctx.log.warning('磁力解析失败', work_id=wid, error=str(exc))
+                        magnet = ''
+
+                if magnet:
+                    matched_count += 1
+                    key = f'{index:05d}:{wid}'
+                    await self.ctx.store.put(namespace, key, {
+                        'work_id': wid,
+                        'release_date': work.release_date or '',
+                        'resolution': res_label,
+                        'size': int(best.size or 0),
+                        'seeders': int(best.seeders or 0),
+                        'torrent_title': best.title,
+                        'indexer': best.indexer or '',
+                        'magnet': magnet,
+                        'status': '已匹配',
+                    })
+                else:
+                    failed_resolve_count += 1
+
+            if delay_sec > 0 and index < total:
+                await asyncio.sleep(delay_sec)
+
+        previous = await self.ctx.store.get('state', 'run')
+        await self.ctx.store.put('state', 'run', {
+            'id': run_id,
+            'target': label,
+            'matched': matched_count,
+            'total_checked': total,
+        })
+        if previous and previous.get('id') and previous['id'] != run_id:
+            await self._clear_namespace('run:' + previous['id'])
+
+        summary = (
+            f'完成 {label}：共 {total_works} 条，'
+            f'过滤非独立 {skipped_non_solo}、排除词 {skipped_excluded}、已在库 {skipped_library}，'
+            f'检索 {total} 条，匹配 {matched_count} 条'
+        )
+        if unmatched_count:
+            summary += f'，无符合规则 {unmatched_count} 条'
+        if failed_resolve_count:
+            summary += f'，解析失败 {failed_resolve_count} 条'
+
+        await task.progress(1.0, summary)
+        return {
+            'target': label,
+            'total': total_works,
+            'checked': total,
+            'matched': matched_count,
+            'skipped_non_solo': skipped_non_solo,
+            'skipped_excluded': skipped_excluded,
+            'skipped_library': skipped_library,
+            'unmatched': unmatched_count,
+            'failed_resolve': failed_resolve_count,
+            'message': summary,
+        }

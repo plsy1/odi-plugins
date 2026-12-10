@@ -56,6 +56,14 @@
       "author": "plsy1",
       "releases": [
         {
+          "version": "1.1.0",
+          "api_version": 1,
+          "requires_host": ">=1.2.6,<2",
+          "download_url": "https://github.com/plsy1/odi-plugins/releases/download/batch-magnet-v1.1.0/batch-magnet-1.1.0.zip",
+          "sha256": "fc241db03915e7c00dfb7d5f237daf8794dbaee3575d70b1b06791e971361eaf",
+          "release_notes": "新增按编号批量筛选与列表页多选入口（ui.works_entry），共享同一套画质、关键词、体积、做种与媒体库跳过规则。"
+        },
+        {
           "version": "1.0.1",
           "api_version": 1,
           "requires_host": ">=1.2.5,<2",
