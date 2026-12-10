@@ -174,7 +174,8 @@ class Plugin(BasePlugin):
                     f'正在检索 {wid}（{index}/{total}，已匹配 {matched_count}）',
                 )
                 try:
-                    candidates = await self.ctx.search.search(wid)
+                    search_page = await self.ctx.search.search(wid)
+                    candidates = list(search_page.items) if hasattr(search_page, 'items') else list(search_page or [])
                 except Exception as exc:
                     self.ctx.log.warning('检索失败', work_id=wid, error=str(exc))
                     candidates = []

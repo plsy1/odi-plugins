@@ -1,7 +1,7 @@
 {
   "id": "batch-magnet",
   "name": "批量磁力筛选",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "api_version": 1,
   "requires_host": ">=1.2.5,<2",
   "data_version": 1,

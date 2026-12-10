@@ -6,7 +6,7 @@ import types
 import unittest
 from pathlib import Path
 
-from kanojo_sdk import ActorWork, LibraryMatch, SearchResult, WorkRef
+from kanojo_sdk import ActorWork, LibraryMatch, Page, SearchResult, WorkRef
 from kanojo_sdk.manifest import Manifest
 from kanojo_sdk.testing import FakeContext
 
@@ -113,14 +113,14 @@ class BatchMagnetPluginTests(unittest.IsolatedAsyncioTestCase):
 
         async def fake_search(query):
             if query == 'DEMO-001':
-                return [
+                return Page([
                     SearchResult(title='DEMO-001 1080P', download_url='magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', size=2000 * matcher.MB, seeders=10),
-                ]
+                ], None, False)
             if query == 'DEMO-005':
-                return [
+                return Page([
                     SearchResult(title='DEMO-005 4K', download_url='https://indexer.example/download/5.torrent', size=5000 * matcher.MB, seeders=4),
-                ]
-            return []
+                ], None, False)
+            return Page([], None, False)
 
         self.ctx.search.search.side_effect = fake_search
         self.ctx.search.resolve_magnet.return_value = 'magnet:?xt=urn:btih:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'

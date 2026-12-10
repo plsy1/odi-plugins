@@ -48,6 +48,14 @@
       "author": "plsy1",
       "releases": [
         {
+          "version": "1.0.1",
+          "api_version": 1,
+          "requires_host": ">=1.2.5,<2",
+          "download_url": "https://github.com/plsy1/odi-plugins/releases/download/batch-magnet-v1.0.1/batch-magnet-1.0.1.zip",
+          "sha256": "9e62d38dfe8d24f04d09c3d1900af5934c23381088a54dd87502e1ace3e4d0dd",
+          "release_notes": "修复检索结果分页对象未解包导致报错的问题。"
+        },
+        {
           "version": "1.0.0",
           "api_version": 1,
           "requires_host": ">=1.2.5,<2",
