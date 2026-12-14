@@ -56,6 +56,14 @@
       "author": "plsy1",
       "releases": [
         {
+          "version": "1.2.1",
+          "api_version": 1,
+          "requires_host": ">=1.2.6,<2",
+          "download_url": "https://github.com/plsy1/odi-plugins/releases/download/batch-magnet-v1.2.1/batch-magnet-1.2.1.zip",
+          "sha256": "f07e00a41bffc001c5f44a88ba1a861544ab91443d58ccc4f57fabfb60d6f624",
+          "release_notes": "筛选结果页新增「显示全部 / 仅看已匹配 / 仅看未匹配/失败」一键视图切换，实时刷新列表并提示各状态数量。"
+        },
+        {
           "version": "1.2.0",
           "api_version": 1,
           "requires_host": ">=1.2.6,<2",

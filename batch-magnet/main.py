@@ -102,13 +102,49 @@ class Plugin(BasePlugin):
             digest = hashlib.sha256(','.join(payload.work_ids).encode()).hexdigest()
             return await ctx.tasks.submit('collect_works', payload.model_dump(), dedupe_key='retry_failed:' + digest)
 
+        @ctx.router.post('/filter/{mode}')
+        async def set_filter(mode: str):
+            if mode not in ('all', 'matched', 'failed'):
+                raise ValidationError('无效的筛选类型')
+            await ctx.store.put('state', 'view_filter', {'mode': mode})
+            total, matched, failed = await self._count_results()
+            labels = {
+                'all': f'当前视图：全部（共 {total} 条，已匹配 {matched}，未匹配/失败 {failed}）',
+                'matched': f'当前视图：仅已匹配（{matched} 条 / 共 {total} 条）',
+                'failed': f'当前视图：仅未匹配/失败（{failed} 条 / 共 {total} 条）',
+            }
+            return dict(mode=mode, total=total, matched=matched, failed=failed, message=labels[mode])
+
         @ctx.router.get('/results')
         async def list_results(cursor: str | None = None):
-            page = await ctx.store.scan(RESULTS_NS, cursor=cursor, limit=PAGE_SIZE)
+            state = await ctx.store.get('state', 'view_filter') or {}
+            mode = state.get('mode', 'all')
+            if mode == 'all':
+                page = await ctx.store.scan(RESULTS_NS, cursor=cursor, limit=PAGE_SIZE)
+                return dict(
+                    items=[dict(entry.value, id=entry.key) for entry in page.items],
+                    next_cursor=page.next_cursor,
+                    has_more=page.has_more,
+                )
+            matched_items: list[dict] = []
+            scan_cursor = None
+            while True:
+                page = await ctx.store.scan(RESULTS_NS, cursor=scan_cursor, limit=200)
+                for entry in page.items:
+                    has_magnet = bool((entry.value.get('magnet') or '').strip())
+                    if (mode == 'matched' and has_magnet) or (mode == 'failed' and not has_magnet):
+                        matched_items.append(dict(entry.value, id=entry.key))
+                if not page.has_more:
+                    break
+                scan_cursor = page.next_cursor
+            offset = int(cursor) if (cursor and cursor.isdigit()) else 0
+            chunk = matched_items[offset:offset + PAGE_SIZE]
+            next_offset = offset + PAGE_SIZE
+            has_more = next_offset < len(matched_items)
             return dict(
-                items=[dict(entry.value, id=entry.key) for entry in page.items],
-                next_cursor=page.next_cursor,
-                has_more=page.has_more,
+                items=chunk,
+                next_cursor=str(next_offset) if has_more else None,
+                has_more=has_more,
             )
 
         @ctx.router.post('/export')
@@ -144,6 +180,21 @@ class Plugin(BasePlugin):
                 await self._clear_namespace('run:' + legacy['id'])
                 await ctx.store.delete('state', 'run')
             return dict(message='已清空筛选结果')
+
+    async def _count_results(self) -> tuple[int, int, int]:
+        total = matched = failed = 0
+        cursor = None
+        while True:
+            page = await self.ctx.store.scan(RESULTS_NS, cursor=cursor, limit=200)
+            for entry in page.items:
+                total += 1
+                if (entry.value.get('magnet') or '').strip():
+                    matched += 1
+                else:
+                    failed += 1
+            if not page.has_more:
+                return total, matched, failed
+            cursor = page.next_cursor
 
     async def _clear_namespace(self, namespace: str) -> None:
         cursor = None

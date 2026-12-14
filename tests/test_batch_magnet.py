@@ -212,6 +212,23 @@ class BatchMagnetPluginTests(unittest.IsolatedAsyncioTestCase):
         exported = await routes['/export']()
         self.assertEqual(exported['count'], 0)
 
+        # Add one matched item and verify view filters
+        await self.ctx.store.put('results', 'DEMO-OK', {
+            'work_id': 'DEMO-OK', 'magnet': 'magnet:?xt=urn:btih:dddddddddddddddddddddddddddddddddddddddd',
+            'status': '已匹配', 'reason': '',
+        })
+        await routes['/filter/{mode}']('matched')
+        only_matched = await routes['/results']()
+        self.assertEqual([i['work_id'] for i in only_matched['items']], ['DEMO-OK'])
+
+        await routes['/filter/{mode}']('failed')
+        only_failed = await routes['/results']()
+        self.assertEqual(sorted(i['work_id'] for i in only_failed['items']), ['DEMO-ERR', 'DEMO-MISS'])
+
+        await routes['/filter/{mode}']('all')
+        all_items = await routes['/results']()
+        self.assertEqual(len(all_items['items']), 3)
+
     async def test_collect_works_filters_library_and_matches(self):
         self.ctx.library.lookup.side_effect = lambda refs: [
             LibraryMatch(work_ref=ref, exists=(ref.work_id == 'DEMO-002'), observed_at='2026-01-01T00:00:00Z')
