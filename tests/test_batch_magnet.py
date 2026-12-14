@@ -205,7 +205,7 @@ class BatchMagnetPluginTests(unittest.IsolatedAsyncioTestCase):
         by_id = {item['work_id']: item for item in listed['items']}
         self.assertNotIn('DEMO-P1', by_id)
         self.assertEqual(by_id['DEMO-MISS']['status'], '无符合规则')
-        self.assertIn('均未通过', by_id['DEMO-MISS']['reason'])
+        self.assertIn('体积过小 1', by_id['DEMO-MISS']['reason'])
         self.assertEqual(by_id['DEMO-ERR']['status'], '检索失败')
         self.assertIn('prowlarr timeout', by_id['DEMO-ERR']['reason'])
 
@@ -255,6 +255,6 @@ class BatchMagnetPluginTests(unittest.IsolatedAsyncioTestCase):
                 archive, entry = package_sdk.package('batch-magnet', output=tmp)
                 self.assertTrue(archive.exists())
                 self.assertEqual(entry['id'], 'batch-magnet')
-                self.assertEqual(entry['releases'][0]['requires_host'], '>=1.2.6,<2')
+                self.assertEqual(entry['releases'][0]['requires_host'], '>=1.2.7,<2')
         finally:
             sys.path.remove(str(ROOT / 'tools'))

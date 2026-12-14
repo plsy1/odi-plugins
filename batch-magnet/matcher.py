@@ -134,3 +134,49 @@ def select_best_torrent(candidates, rules: FilterRules):
             best_key = score
 
     return best, best_res
+
+
+def diagnose_rejections(candidates, rules: FilterRules) -> str:
+    """Explain why candidates failed the current FilterRules."""
+    items = list(candidates or [])
+    if not items:
+        return '索引器无检索结果'
+    counts: dict[str, int] = {}
+
+    def bump(reason: str) -> None:
+        counts[reason] = counts.get(reason, 0) + 1
+
+    for item in items:
+        url = (getattr(item, 'download_url', None) or '').strip()
+        if not url:
+            bump('无下载链接')
+            continue
+        title = getattr(item, 'title', '') or ''
+        lowered = title.casefold()
+        if rules.excluded_keywords and any(kw in lowered for kw in rules.excluded_keywords):
+            bump('含排除词')
+            continue
+        if rules.required_keywords and not all(kw in lowered for kw in rules.required_keywords):
+            bump('缺必含词')
+            continue
+        if rules.any_keywords and not any(kw in lowered for kw in rules.any_keywords):
+            bump('缺任一词')
+            continue
+        size = int(getattr(item, 'size', 0) or 0)
+        if rules.min_size_bytes and size < rules.min_size_bytes:
+            bump('体积过小')
+            continue
+        if rules.max_size_bytes and size > rules.max_size_bytes:
+            bump('体积过大')
+            continue
+        seeders = int(getattr(item, 'seeders', 0) or 0)
+        if rules.min_seeders and seeders < rules.min_seeders:
+            bump('做种不足')
+            continue
+        if match_resolution_rank(title, rules) is None:
+            bump('画质不符')
+            continue
+        bump('其他原因')
+
+    detail = '、'.join(f'{k} {v}' for k, v in counts.items())
+    return f'共 {len(items)} 条未通过：{detail}'

@@ -1,9 +1,9 @@
 {
   "id": "batch-magnet",
   "name": "批量磁力筛选",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "api_version": 1,
-  "requires_host": ">=1.2.6,<2",
+  "requires_host": ">=1.2.7,<2",
   "data_version": 1,
   "author": "plsy1",
   "description": "按目标分页获取条目列表，过滤独立条目与已入库项，按画质、关键词、体积和做种数筛选最佳资源并解析磁力链接，支持单条或批量离线推送与复制。",
@@ -316,7 +316,8 @@
         "columns": [
           {
             "key": "work_id",
-            "label": "编号"
+            "label": "编号",
+            "format": "work"
           },
           {
             "key": "release_date",
@@ -361,6 +362,10 @@
           {
             "label": "重新检索",
             "endpoint": "/retry"
+          },
+          {
+            "label": "手动搜种子",
+            "search_field": "work_id"
           }
         ],
         "bulk": {

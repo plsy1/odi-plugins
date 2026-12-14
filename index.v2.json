@@ -56,6 +56,14 @@
       "author": "plsy1",
       "releases": [
         {
+          "version": "1.3.0",
+          "api_version": 1,
+          "requires_host": ">=1.2.7,<2",
+          "download_url": "https://github.com/plsy1/odi-plugins/releases/download/batch-magnet-v1.3.0/batch-magnet-1.3.0.zip",
+          "sha256": "5458fcc2a00a32309b030ed99bb7b062514f72e3f84f3b44da22f38ed4e9bded",
+          "release_notes": "结果表编号支持点击跳转详情页；未通过规则时显示具体被拒原因统计（画质/体积/做种/关键词）；新增「手动搜种子」按钮一键直达种子搜索中心。"
+        },
+        {
           "version": "1.2.1",
           "api_version": 1,
           "requires_host": ">=1.2.6,<2",

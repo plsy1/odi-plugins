@@ -8,7 +8,7 @@ from fastapi import status
 from pydantic import BaseModel, ConfigDict, Field
 from kanojo_sdk import ActorWork, BasePlugin, ValidationError, WorkRef
 
-from .matcher import FilterRules, is_solo_work, select_best_torrent, title_excluded
+from .matcher import FilterRules, diagnose_rejections, is_solo_work, select_best_torrent, title_excluded
 
 PAGE_SIZE = 30
 LIBRARY_BATCH_SIZE = 200
@@ -381,11 +381,7 @@ class Plugin(BasePlugin):
                 best, res_label = select_best_torrent(candidates, rules)
                 if best is None:
                     unmatched_count += 1
-                    reason = (
-                        '索引器无检索结果'
-                        if not candidates
-                        else f'检索到 {len(candidates)} 条，均未通过当前规则（画质/关键词/体积/做种）'
-                    )
+                    reason = diagnose_rejections(candidates, rules)
                     await self.ctx.store.put(RESULTS_NS, wid, {
                         'work_id': wid,
                         'release_date': work.release_date or '',
