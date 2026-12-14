@@ -130,7 +130,9 @@ class BatchMagnetPluginTests(unittest.IsolatedAsyncioTestCase):
             'target': 'TargetA',
             'solo_only': True,
             'skip_in_library': True,
-            'max_pages': 5,
+            'skip_matched': True,
+            'start_page': 1,
+            'end_page': 5,
         })
 
         self.assertEqual(summary['total'], 5)
@@ -143,9 +145,23 @@ class BatchMagnetPluginTests(unittest.IsolatedAsyncioTestCase):
         routes = {r.path: r.endpoint for r in self.ctx.router.routes}
         listed = await routes['/results']()
         self.assertEqual(len(listed['items']), 2)
-        self.assertEqual(listed['items'][0]['work_id'], 'DEMO-001')
-        self.assertEqual(listed['items'][1]['work_id'], 'DEMO-005')
-        self.assertEqual(listed['items'][1]['magnet'], 'magnet:?xt=urn:btih:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb')
+        by_id = {item['work_id']: item for item in listed['items']}
+        self.assertIn('DEMO-001', by_id)
+        self.assertEqual(by_id['DEMO-005']['magnet'], 'magnet:?xt=urn:btih:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb')
+
+        # Re-running with skip_matched=True skips already matched items
+        self.ctx.search.search.reset_mock()
+        rerun = await self.plugin.collect(self.task, {
+            'target': 'TargetA',
+            'solo_only': True,
+            'skip_in_library': True,
+            'skip_matched': True,
+            'start_page': 1,
+            'end_page': 2,
+        })
+        self.assertEqual(rerun['skipped_existing'], 2)
+        self.assertEqual(rerun['checked'], 0)
+        self.ctx.search.search.assert_not_called()
 
         exported = await routes['/export']()
         self.assertEqual(exported['count'], 2)
@@ -155,6 +171,46 @@ class BatchMagnetPluginTests(unittest.IsolatedAsyncioTestCase):
         await routes['/clear']()
         after_clear = await routes['/results']()
         self.assertEqual(after_clear['items'], [])
+
+    async def test_page_range_and_failed_items_are_recorded_with_reason(self):
+        pages = {
+            1: [ActorWork(work_id='DEMO-P1', title='Page 1', actors=['TargetA'])],
+            2: [
+                ActorWork(work_id='DEMO-MISS', title='No match', actors=['TargetA']),
+                ActorWork(work_id='DEMO-ERR', title='Search err', actors=['TargetA']),
+            ],
+        }
+        self.ctx.metadata.actor_works.side_effect = lambda name, page=1: pages.get(page, [])
+
+        async def fake_search(query):
+            if query == 'DEMO-MISS':
+                return Page([SearchResult(title='DEMO-MISS 720P', download_url='magnet:?xt=urn:btih:1', size=100 * matcher.MB, seeders=0)], None, False)
+            raise RuntimeError('prowlarr timeout')
+
+        self.ctx.search.search.side_effect = fake_search
+        summary = await self.plugin.collect(self.task, {
+            'target': 'TargetA',
+            'solo_only': True,
+            'skip_in_library': False,
+            'skip_matched': True,
+            'start_page': 2,
+            'end_page': 2,
+        })
+        self.assertEqual(summary['total'], 2)
+        self.assertEqual(summary['unmatched'], 1)
+        self.assertEqual(summary['failed_search'], 1)
+
+        routes = {r.path: r.endpoint for r in self.ctx.router.routes}
+        listed = await routes['/results']()
+        by_id = {item['work_id']: item for item in listed['items']}
+        self.assertNotIn('DEMO-P1', by_id)
+        self.assertEqual(by_id['DEMO-MISS']['status'], '无符合规则')
+        self.assertIn('均未通过', by_id['DEMO-MISS']['reason'])
+        self.assertEqual(by_id['DEMO-ERR']['status'], '检索失败')
+        self.assertIn('prowlarr timeout', by_id['DEMO-ERR']['reason'])
+
+        exported = await routes['/export']()
+        self.assertEqual(exported['count'], 0)
 
     async def test_collect_works_filters_library_and_matches(self):
         self.ctx.library.lookup.side_effect = lambda refs: [

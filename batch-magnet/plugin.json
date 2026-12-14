@@ -1,7 +1,7 @@
 {
   "id": "batch-magnet",
   "name": "批量磁力筛选",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "api_version": 1,
   "requires_host": ">=1.2.6,<2",
   "data_version": 1,
@@ -171,13 +171,29 @@
             "default": true
           },
           {
-            "id": "max_pages",
+            "id": "start_page",
             "type": "integer",
-            "label": "最大翻页数",
-            "description": "最多拉取的列表页数（每页约 20~30 条）。",
-            "default": 10,
+            "label": "起始页",
+            "description": "从第几页开始拉取（每页约 20~30 条）。",
+            "default": 1,
             "minimum": 1,
-            "maximum": 100
+            "maximum": 200
+          },
+          {
+            "id": "end_page",
+            "type": "integer",
+            "label": "结束页",
+            "description": "拉取到第几页结束（含该页），需大于等于起始页。",
+            "default": 5,
+            "minimum": 1,
+            "maximum": 200
+          },
+          {
+            "id": "skip_matched",
+            "type": "boolean",
+            "label": "跳过已匹配结果",
+            "description": "开启后自动跳过结果表中已成功匹配磁力的编号，避免重复检索。",
+            "default": true
           }
         ],
         "groups": [
@@ -185,9 +201,11 @@
             "title": "收集范围",
             "fields": [
               "target",
-              "max_pages",
+              "start_page",
+              "end_page",
               "solo_only",
-              "skip_in_library"
+              "skip_in_library",
+              "skip_matched"
             ],
             "columns": 2
           }
@@ -215,6 +233,13 @@
             "label": "跳过媒体库已有条目",
             "description": "开启后自动跳过媒体库中已存在的编号。",
             "default": true
+          },
+          {
+            "id": "skip_matched",
+            "type": "boolean",
+            "label": "跳过已匹配结果",
+            "description": "开启后自动跳过结果表中已成功匹配磁力的编号，避免重复检索。",
+            "default": true
           }
         ],
         "groups": [
@@ -222,7 +247,8 @@
             "title": "待筛选编号",
             "fields": [
               "work_ids",
-              "skip_in_library"
+              "skip_in_library",
+              "skip_matched"
             ],
             "columns": 1
           }
@@ -245,6 +271,11 @@
             "method": "POST"
           },
           {
+            "label": "重试未匹配/失败项",
+            "endpoint": "/retry_failed",
+            "method": "POST"
+          },
+          {
             "label": "清空结果",
             "endpoint": "/clear",
             "method": "POST",
@@ -256,7 +287,7 @@
         "type": "table",
         "id": "results",
         "title": "匹配结果",
-        "description": "仅显示最近一次收集任务的结果，按发布日期倒序排列。",
+        "description": "筛选结果会持续保留并按编号去重累加（含未匹配/失败原因），点击「清空结果」可重置。",
         "endpoint": "/results",
         "columns": [
           {
@@ -288,6 +319,10 @@
           {
             "key": "status",
             "label": "状态"
+          },
+          {
+            "key": "reason",
+            "label": "详情"
           }
         ],
         "actions": [
@@ -298,6 +333,10 @@
           {
             "label": "复制磁力",
             "copy_field": "magnet"
+          },
+          {
+            "label": "重新检索",
+            "endpoint": "/retry"
           }
         ],
         "bulk": {

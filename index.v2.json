@@ -56,6 +56,14 @@
       "author": "plsy1",
       "releases": [
         {
+          "version": "1.2.0",
+          "api_version": 1,
+          "requires_host": ">=1.2.6,<2",
+          "download_url": "https://github.com/plsy1/odi-plugins/releases/download/batch-magnet-v1.2.0/batch-magnet-1.2.0.zip",
+          "sha256": "a500dab72fbe07b9d600969323962139af9aa7d32d7cfea511827105a281b528",
+          "release_notes": "支持指定起始页/结束页范围；结果按编号持续保留并默认跳过已匹配项；未匹配/检索失败/解析失败条目均展示在结果表中并附原因，支持单条或一键重试。"
+        },
+        {
           "version": "1.1.0",
           "api_version": 1,
           "requires_host": ">=1.2.6,<2",
